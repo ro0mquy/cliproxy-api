@@ -63,6 +63,7 @@ type routingRuntimeState struct {
 	sessionAffinitySubagents      bool
 	sessionAffinityRebindOn       string
 	sessionAffinityRebindOnModels []string
+	cswapPolicy                   coreauth.CswapPolicyConfig
 }
 
 func (s routingRuntimeState) sameSelectorConfigExceptRebindOnModels(other routingRuntimeState) bool {
@@ -70,7 +71,8 @@ func (s routingRuntimeState) sameSelectorConfigExceptRebindOnModels(other routin
 		s.sessionAffinity == other.sessionAffinity &&
 		s.sessionAffinityTTL == other.sessionAffinityTTL &&
 		s.sessionAffinitySubagents == other.sessionAffinitySubagents &&
-		s.sessionAffinityRebindOn == other.sessionAffinityRebindOn
+		s.sessionAffinityRebindOn == other.sessionAffinityRebindOn &&
+		s.cswapPolicy == other.cswapPolicy
 }
 
 func (s routingRuntimeState) equal(other routingRuntimeState) bool {
@@ -94,6 +96,13 @@ func normalizedRoutingRuntimeState(cfg *config.Config) routingRuntimeState {
 		state.strategy = "weighted-round-robin"
 	case "fill-first", "fillfirst", "ff":
 		state.strategy = "fill-first"
+	case "cswap-policy", "cswap":
+		state.strategy = "cswap-policy"
+		state.cswapPolicy = coreauth.CswapPolicyConfig{
+			Threshold:     cfg.Routing.CswapPolicy.Threshold,
+			HysteresisPct: cfg.Routing.CswapPolicy.HysteresisPct,
+			Cooldown:      time.Duration(cfg.Routing.CswapPolicy.CooldownSeconds) * time.Second,
+		}
 	}
 	state.sessionAffinity = cfg.Routing.SessionAffinity
 	if ttl := strings.TrimSpace(cfg.Routing.SessionAffinityTTL); ttl != "" {
@@ -134,6 +143,8 @@ func newRoutingSelectorWithExisting(state routingRuntimeState, existing coreauth
 		}
 	case "fill-first":
 		selector = &coreauth.FillFirstSelector{}
+	case "cswap-policy":
+		selector = coreauth.NewCswapPolicySelector(state.cswapPolicy)
 	default:
 		selector = &coreauth.RoundRobinSelector{}
 	}
